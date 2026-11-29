@@ -1228,10 +1228,10 @@ function drawAxisCurveFromDays(container, days = 7) {
     grid += `<line class="curve-grid-h" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>`
          + `<text class="curve-y" x="${padL - 6}" y="${Number(y) + 3}">${v}</text>`;
   }
-
   const stepX = Math.max(1, Math.ceil((buckets.length - 1) / 5));
+  const last = buckets.length - 1;
   buckets.forEach((b, i) => {
-    if (i === 0 || i === buckets.length - 1 || i % stepX === 0) {
+    if (i === 0 || i === last || (i % stepX === 0 && last - i >= stepX)) {
       const x = xPos(i).toFixed(1);
       grid += `<line class="curve-grid-v" x1="${x}" y1="${padT}" x2="${x}" y2="${padT + ph}"/>`
            + `<text class="curve-x" x="${x}" y="${H - 7}">${b.label}</text>`;
