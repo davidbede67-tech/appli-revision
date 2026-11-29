@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16865e">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <title>Révise Sans Stress</title>
+</head>
+<body>
+
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand">
+        <span class="brand-logo">📚</span>
+        <div>
+          <strong>Révise Sans Stress</strong>
+          <small id="headerDate"></small>
+        </div>
+      </div>
+      <div class="header-streak" id="headerStreak">🔥 0 j</div>
+    </div>
+    <div class="pills">
+      <button class="pill" data-action="start" type="button"><span class="pill-ico">▶</span>Lancer</button>
+      <button class="pill" data-action="cards" type="button"><span class="pill-ico">🃏</span>Flashcards</button>
+      <button class="pill" data-action="summary" type="button"><span class="pill-ico">📝</span>Atelier</button>
+      <button class="pill" data-action="stats" type="button"><span class="pill-ico">📈</span>Progrès</button>
+      <button class="pill" data-action="export" type="button"><span class="pill-ico">💾</span>Export</button>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ACCUEIL -->
+    <section id="view-home" class="view active">
+      <div class="grid2">
+        <div class="card stat-card">
+          <div class="stat-head"><span class="ico-sq">⏱</span><small>Aujourd'hui</small></div>
+          <div class="stat-big" id="homeToday">0 min</div>
+          <small class="muted" id="homeTodaySub">Aucune session</small>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-head"><span class="ico-sq">🎯</span><small>Objectif</small></div>
+          <div class="stat-big" id="homeGoalPct">0%</div>
+          <div class="mini-track"><div class="mini-fill" id="homeGoalBar"></div></div>
+          <small class="muted" id="homeGoalText">0 / 120 min</small>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-head"><span class="ico-sq">🔥</span><small>Série</small></div>
+          <div class="stat-big" id="homeStreak">0 jour</div>
+          <small class="muted">Jours d'affilée</small>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-head"><span class="ico-sq">🧠</span><small>Score quiz</small></div>
+          <div class="stat-big" id="homeQuiz">–</div>
+          <small class="muted" id="homeQuizSub">Lance un quiz</small>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Progression <small>7 derniers jours</small></div>
+        <div id="homeCurve" class="curve"></div>
+      </div>
+
+      <h2 class="section-title">Mes matières</h2>
+      <ul id="homeSubjects" class="lesson-list"></ul>
+    </section>
+
+    <!-- CHRONO -->
+    <section id="view-timer" class="view">
+      <div class="card timer-card">
+        <div class="row">
+          <select id="subject" aria-label="Matière"></select>
+          <button id="addSubject" class="btn-soft" type="button">+ Matière</button>
+        </div>
+
+        <div id="modeLabel" class="mode-pill">Travail</div>
+
+        <div class="ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <defs>
+              <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" style="stop-color:#16865e"></stop>
+                <stop offset="100%" style="stop-color:#2bb585"></stop>
+              </linearGradient>
+            </defs>
+            <circle class="bg" cx="60" cy="60" r="54"></circle>
+            <circle id="progress" class="fg" cx="60" cy="60" r="54"></circle>
+          </svg>
+          <div id="time">25:00</div>
+        </div>
+
+        <div class="settings">
+          <label>Travail <input type="number" id="workMin" min="1" max="180"> min</label>
+          <label>Pause <input type="number" id="breakMin" min="1" max="60"> min</label>
+          <label>Objectif <input type="number" id="dailyGoalMin" min="10" max="720" step="10"> min/j</label>
+        </div>
+
+        <div class="actions-row">
+          <button id="startBtn" class="btn-primary" type="button">Démarrer</button>
+          <button id="resetBtn" class="btn-ghost" type="button">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RÉVISER -->
+    <section id="view-study" class="view">
+      <div class="row space-bottom">
+        <select id="studySubject" aria-label="Matière"></select>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Chapitres <small id="chapCount"></small></div>
+        <div class="inline-add">
+          <input type="text" id="chapterInput" placeholder="Nouveau chapitre (ex. Intégrales)">
+          <button id="addChapterBtn" class="btn-primary small" type="button">Ajouter</button>
+        </div>
+        <ul id="chapterList" class="task-list"></ul>
+      </div>
+
+      <div class="card" id="cardsSection">
+        <div class="card-title">Flashcards &amp; Quiz</div>
+        <div class="card-creator">
+          <input type="text" id="cardQ" placeholder="Question (ex. Dérivée de ln(x))">
+          <input type="text" id="cardA" placeholder="Réponse (ex. 1/x)">
+          <button id="addCardBtn" class="btn-soft small" type="button">+ Ajouter la carte</button>
+        </div>
+
+        <div class="flash-box">
+          <p id="flashCounter" class="muted">0 carte</p>
+          <div id="flashPrompt" class="flash-text">Ajoute une carte pour réviser</div>
+          <div id="flashAnswer" class="flash-answer hidden"></div>
+          <div class="flash-actions">
+            <button id="revealBtn" class="btn-ghost small" type="button">Voir réponse</button>
+            <button id="quizModeBtn" class="btn-ghost small" type="button">Mode Quiz</button>
+            <button id="nextCardBtn" class="btn-ghost small" type="button">Suivante →</button>
+            <button id="delCardBtn" class="btn-danger-soft small" type="button">Supprimer</button>
+          </div>
+          <div id="quizChoices" class="quiz-choices hidden"></div>
+          <p id="quizFeedback" class="quiz-feedback"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ATELIER DEVOIRS (RÉSUMÉ + CRÉATION + CORRECTION) -->
+    <section id="view-summary" class="view">
+      <div class="card">
+        <div class="card-title">Atelier Devoirs <small>Leçon, exos &amp; correction</small></div>
+
+        <div class="atelier-tabs" role="tablist">
+          <button type="button" class="atelier-tab active" data-atelier="resume">1. Résumer</button>
+          <button type="button" class="atelier-tab" data-atelier="devoir">2. Créer devoir</button>
+          <button type="button" class="atelier-tab" data-atelier="corriger">3. Corriger</button>
+        </div>
+
+        <select id="sumSubject" aria-label="Matière associée" class="space-bottom"></select>
+        <input type="text" id="sumTitle" class="space-bottom" placeholder="Titre de la leçon ou du devoir (facultatif)">
+
+        <!-- Onglet 1 & 2 : Texte de la leçon / sujet -->
+        <div id="panel-lesson" class="atelier-panel">
+          <textarea id="sumText" placeholder="Colle ici le texte de la leçon ou du sujet…"></textarea>
+          <div class="sum-meta">
+            <span id="sumCount" class="muted">0 mot</span>
+            <label class="btn-soft small file-btn">📄 Importer .txt / .md
+              <input type="file" id="sumFile" accept=".txt,.md,.text,text/plain,text/markdown" hidden>
+            </label>
+          </div>
+          <div class="actions-row" id="actions-resume">
+            <button id="sumBtn" class="btn-primary" type="button">Résumer la leçon</button>
+            <button id="sumAiBtn" class="btn-soft hidden" type="button">✨ Avec l'IA</button>
+            <button id="sumClearBtn" class="btn-ghost" type="button">Vider</button>
+          </div>
+          <div class="actions-row hidden" id="actions-devoir">
+            <button id="makeExoBtn" class="btn-primary" type="button">Générer des exercices</button>
+            <button id="sendToQuizBtn" class="btn-soft" type="button">🃏 Envoyer au Quiz</button>
+          </div>
+        </div>
+
+        <!-- Onglet 3 : Correction de devoir -->
+        <div id="panel-corriger" class="atelier-panel hidden">
+          <label class="field-label" for="corrQuestion">Énoncé ou question du devoir</label>
+          <textarea id="corrQuestion" class="compact-area" placeholder="Ex. Calculer la dérivée de f(x) = x² + 3x puis étudier son signe sur [0 ; +∞["></textarea>
+
+          <label class="field-label" for="corrAnswer">Réponse / rédaction de l'élève</label>
+          <textarea id="corrAnswer" class="compact-area" placeholder="Colle ici la réponse proposée…"></textarea>
+
+          <div class="actions-row">
+            <button id="corrBtn" class="btn-primary" type="button">Corriger le devoir</button>
+            <button id="corrClearBtn" class="btn-ghost" type="button">Effacer</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Résultat Résumé -->
+      <div id="sumResult" class="card hidden">
+        <div class="card-title">Résumé</div>
+        <div id="sumOut" class="summary-out"></div>
+        <div class="actions-row">
+          <button id="sumCopyBtn" class="btn-soft" type="button">📋 Copier</button>
+          <button id="sumSaveBtn" class="btn-primary" type="button">💾 Enregistrer</button>
+        </div>
+      </div>
+
+      <!-- Résultat Exercices générés -->
+      <div id="exoResult" class="card hidden">
+        <div class="card-title">Devoirs &amp; Exercices générés <small id="exoCount"></small></div>
+        <div id="exoOut" class="exo-list"></div>
+      </div>
+
+      <!-- Résultat Correction -->
+      <div id="corrResult" class="card hidden">
+        <div class="card-title">Retour de correction</div>
+        <div id="corrOut" class="corr-box"></div>
+      </div>
+
+      <details class="card disc">
+        <summary>⚙️ Réglages IA (optionnel)</summary>
+        <p class="muted small-text">Colle une clé API Anthropic pour activer le bouton « Avec l'IA ». La clé reste uniquement sur cet appareil. À utiliser seulement pour un usage personnel.</p>
+        <input type="password" id="apiKeyInput" placeholder="sk-ant-..." autocomplete="off">
+        <p id="apiState" class="muted small-text">Aucune clé enregistrée</p>
+        <div class="actions-row">
+          <button id="apiSaveBtn" class="btn-soft" type="button">Enregistrer la clé</button>
+          <button id="apiClearBtn" class="btn-ghost" type="button">Supprimer</button>
+        </div>
+      </details>
+
+      <h2 class="section-title">Résumés enregistrés</h2>
+      <ul id="savedList" class="saved-list"></ul>
+    </section>
+
+    <!-- STATS -->
+    <section id="view-stats" class="view">
+      <div class="grid3">
+        <div class="card stat-card center"><span class="ico-sq">📅</span><div class="stat-mid" id="statToday">0</div><small class="muted">Aujourd'hui</small></div>
+        <div class="card stat-card center"><span class="ico-sq">📆</span><div class="stat-mid" id="statWeek">0</div><small class="muted">7 jours</small></div>
+        <div class="card stat-card center"><span class="ico-sq">🔥</span><div class="stat-mid" id="statStreak">0</div><small class="muted">Série</small></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Évolution <small>14 derniers jours</small></div>
+        <div id="statCurve" class="curve"></div>
+      </div>
+
+      <h2 class="section-title">Par matière</h2>
+      <ul id="bySubject" class="list"></ul>
+
+      <h2 class="section-title">Historique</h2>
+      <ul id="history" class="list"></ul>
+
+      <details class="card disc">
+        <summary>💾 Sauvegarde</summary>
+        <div class="actions-row">
+          <button id="exportBtn" class="btn-soft" type="button">Exporter JSON</button>
+          <button id="importBtn" class="btn-soft" type="button">Importer JSON</button>
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
+        </div>
+        <button id="clearBtn" class="btn-danger" type="button">Effacer toutes les données</button>
+      </details>
+    </section>
+
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navigation">
+    <button type="button" data-view="home" class="active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Accueil</span>
+    </button>
+    <button type="button" data-view="timer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>
+      <span>Chrono</span>
+    </button>
+    <button type="button" data-view="study">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M8 7h8"/></svg>
+      <span>Réviser</span>
+    </button>
+    <button type="button" data-view="summary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+      <span>Atelier</span>
+    </button>
+    <button type="button" data-view="stats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span>Stats</span>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="packs.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
