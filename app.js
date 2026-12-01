@@ -1,10 +1,32 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const KEY = 'revise-data-v3';
+const BASE_KEY = 'revise-data-v3';
 const OLD_KEYS = ['revise-data-v2'];
 const CIRC = 2 * Math.PI * 54;
 const AI_MODEL = 'claude-sonnet-5-5';
+
+/* ---------- Configuration Supabase ---------- */
+const SUPABASE_URL = 'https://tbciieieeyojgiatjdmz.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_au4g-F-ylvYgS3GPsNmEag_AscztoQA';
+
+const sb = (window.supabase && typeof window.supabase.createClient === 'function')
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    })
+  : null;
+
+let currentUser = null;
+let cloudSyncTimer = null;
+let isSyncingCloud = false;
+
+function userStorageKey(userId) {
+  return userId ? `${BASE_KEY}:${userId}` : `${BASE_KEY}:guest`;
+}
 
 const PALETTE = [
   { bar: '#16865e', bg: '#dff3ea', fg: '#0f6a49' },
@@ -28,13 +50,14 @@ function num(v, min, max, fb) {
 let toastTimer = null;
 function toast(msg) {
   const t = $('toast');
+  if (!t) return;
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
-/* ---------- Données (localStorage) ---------- */
+/* ---------- Données (localStorage + Cloud Supabase par compte) ---------- */
 function defaults() {
   return {
     subjects: ['Maths', 'Français', 'Anglais'],
@@ -56,7 +79,8 @@ function defaults() {
     summaries: [],
     quiz: { ok: 0, total: 0 },
     loadedPacks: [],
-    apiKey: ''
+    apiKey: '',
+    updatedAt: new Date().toISOString()
   };
 }
 
@@ -85,16 +109,21 @@ function normalize(raw) {
   d.quiz = isObj(d.quiz) ? { ok: num(d.quiz.ok, 0, 1e9, 0), total: num(d.quiz.total, 0, 1e9, 0) } : { ok: 0, total: 0 };
   d.loadedPacks = Array.isArray(d.loadedPacks) ? d.loadedPacks : [];
   d.apiKey = typeof d.apiKey === 'string' ? d.apiKey : '';
+  d.updatedAt = typeof d.updatedAt === 'string' ? d.updatedAt : new Date().toISOString();
   if (!d.subjects.includes(d.lastSubject)) d.lastSubject = d.subjects[0];
   return d;
 }
 
-function load() {
+function loadLocalForUser(userId) {
   try {
-    let raw = localStorage.getItem(KEY);
+    const k = userStorageKey(userId);
+    let raw = localStorage.getItem(k);
+    if (!raw && userId) {
+      raw = localStorage.getItem(BASE_KEY);
+    }
     if (!raw) {
-      for (const k of OLD_KEYS) {
-        raw = localStorage.getItem(k);
+      for (const ok of OLD_KEYS) {
+        raw = localStorage.getItem(ok);
         if (raw) break;
       }
     }
@@ -104,16 +133,318 @@ function load() {
   }
 }
 
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+function saveLocalForUser(userId, payload) {
+  try {
+    localStorage.setItem(userStorageKey(userId), JSON.stringify(payload));
+  } catch (e) {}
 }
 
-let data = load();
+function setSyncStatus(msg) {
+  const el = $('syncStatusText');
+  if (el) el.textContent = msg;
+}
+
+async function pushToCloud(force = false) {
+  if (!sb || !currentUser || isSyncingCloud) return;
+  if (!force) {
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => pushToCloud(true), 700);
+    return;
+  }
+
+  isSyncingCloud = true;
+  setSyncStatus('Synchronisation avec Supabase…');
+  try {
+    const cleanPayload = Object.assign({}, data);
+    delete cleanPayload.apiKey;
+    cleanPayload.updatedAt = new Date().toISOString();
+    data.updatedAt = cleanPayload.updatedAt;
+    saveLocalForUser(currentUser.id, data);
+
+    const meta = currentUser.user_metadata || {};
+    const { error } = await sb
+      .from('user_data')
+      .upsert({
+        user_id: currentUser.id,
+        first_name: meta.first_name || '',
+        last_name: meta.last_name || '',
+        payload: cleanPayload,
+        updated_at: cleanPayload.updatedAt
+      }, { onConflict: 'user_id' });
+
+    if (error) throw error;
+    setSyncStatus('Synchronisé sur le compte (' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ') ✅');
+  } catch (err) {
+    setSyncStatus('Sauvegarde locale active (cloud : ' + (err.message || 'hors ligne') + ')');
+  } finally {
+    isSyncingCloud = false;
+  }
+}
+
+async function pullFromCloudAndMerge(user) {
+  const localData = loadLocalForUser(user.id);
+  data = localData;
+
+  if (!sb || !user) {
+    loadPacks();
+    resetTimer();
+    renderAll();
+    return;
+  }
+
+  setSyncStatus('Chargement des données du compte…');
+  try {
+    const { data: row, error } = await sb
+      .from('user_data')
+      .select('payload, updated_at')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (row && row.payload && isObj(row.payload)) {
+      const cloudNorm = normalize(row.payload);
+      const localTime = new Date(localData.updatedAt || 0).getTime();
+      const cloudTime = new Date(row.updated_at || cloudNorm.updatedAt || 0).getTime();
+
+      if (cloudTime >= localTime || localData.sessions.length === 0) {
+        cloudNorm.apiKey = localData.apiKey || '';
+        data = cloudNorm;
+        saveLocalForUser(user.id, data);
+      } else {
+        await pushToCloud(true);
+      }
+    } else {
+      await pushToCloud(true);
+    }
+    setSyncStatus('Données liées à ' + (user.email || 'ton compte') + ' ✅');
+  } catch (err) {
+    setSyncStatus('Mode local actif (' + (err.message || 'connexion cloud indisponible') + ')');
+  }
+
+  loadPacks();
+  resetTimer();
+  renderAll();
+}
+
+let data = loadLocalForUser(null);
+
+function save() {
+  data.updatedAt = new Date().toISOString();
+  saveLocalForUser(currentUser ? currentUser.id : null, data);
+  if (currentUser) pushToCloud(false);
+}
 
 function ensureSubject(name) {
   if (!data.subjects.includes(name)) data.subjects.push(name);
   if (!Array.isArray(data.chapters[name])) data.chapters[name] = [];
   if (!Array.isArray(data.cards[name])) data.cards[name] = [];
+}
+
+/* ---------- Authentification Supabase ---------- */
+function setAuthMsg(msg, isError = false) {
+  const el = $('authMessage');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('err', !!isError);
+  el.classList.toggle('ok', !!msg && !isError);
+}
+
+function switchAuthTab(tabName) {
+  document.querySelectorAll('.auth-tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.authTab === tabName);
+  });
+  $('loginForm')?.classList.toggle('hidden', tabName !== 'login');
+  $('signupForm')?.classList.toggle('hidden', tabName !== 'signup');
+  $('resetForm')?.classList.toggle('hidden', tabName !== 'reset');
+  $('updatePassForm')?.classList.add('hidden');
+  setAuthMsg('');
+}
+
+function updateUserHeaderUI(user) {
+  const gate = $('authGate');
+  const badge = $('userBadge');
+  if (user) {
+    gate?.classList.add('hidden');
+    const meta = user.user_metadata || {};
+    const fullName = [meta.first_name, meta.last_name].filter(Boolean).join(' ').trim();
+    if (badge) badge.textContent = fullName || user.email || 'Compte';
+  } else {
+    gate?.classList.remove('hidden');
+    if (badge) badge.textContent = 'Invité';
+  }
+}
+
+document.querySelectorAll('.auth-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchAuthTab(btn.dataset.authTab));
+});
+
+$('loginForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!sb) { setAuthMsg('SDK Supabase non chargé.', true); return; }
+  const email = $('loginEmail').value.trim();
+  const password = $('loginPassword').value;
+  const btn = $('loginSubmitBtn');
+  btn.disabled = true;
+  setAuthMsg('Connexion en cours…');
+  try {
+    const { data: res, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    currentUser = res.user;
+    updateUserHeaderUI(currentUser);
+    await pullFromCloudAndMerge(currentUser);
+    toast('Connexion réussie 👋');
+  } catch (err) {
+    setAuthMsg(err.message || 'Échec de connexion.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('signupForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!sb) { setAuthMsg('SDK Supabase non chargé.', true); return; }
+  const lastName = $('signupLastName').value.trim();
+  const firstName = $('signupFirstName').value.trim();
+  const email = $('signupEmail').value.trim();
+  const password = $('signupPassword').value;
+  const btn = $('signupSubmitBtn');
+  btn.disabled = true;
+  setAuthMsg('Création du compte…');
+  try {
+    const { data: res, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          first_name: firstName,
+          last_name: lastName,
+          full_name: `${firstName} ${lastName}`.trim()
+        }
+      }
+    });
+    if (error) throw error;
+    if (res.session && res.user) {
+      currentUser = res.user;
+      updateUserHeaderUI(currentUser);
+      await pullFromCloudAndMerge(currentUser);
+      toast('Compte créé avec succès 🎉');
+    } else {
+      setAuthMsg('Inscription réussie ! Vérifie ta boîte e-mail pour confirmer ton compte, puis connecte-toi.', false);
+    }
+  } catch (err) {
+    setAuthMsg(err.message || 'Impossible de créer le compte.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('resetForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!sb) { setAuthMsg('SDK Supabase non chargé.', true); return; }
+  const email = $('resetEmail').value.trim();
+  const btn = $('resetSubmitBtn');
+  btn.disabled = true;
+  setAuthMsg('Envoi du lien par e-mail…');
+  try {
+    const redirectTo = window.location.origin + window.location.pathname;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+    setAuthMsg('Lien envoyé ! Vérifie ta boîte mail (et tes spams).', false);
+  } catch (err) {
+    setAuthMsg(err.message || 'Erreur lors de l’envoi du lien.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('updatePassForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!sb) return;
+  const newPassword = $('newPasswordInput').value;
+  const btn = $('updatePassBtn');
+  btn.disabled = true;
+  setAuthMsg('Mise à jour du mot de passe…');
+  try {
+    const { error } = await sb.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    $('newPasswordInput').value = '';
+    $('updatePassForm').classList.add('hidden');
+    setAuthMsg('Mot de passe mis à jour ✅', false);
+    toast('Mot de passe modifié ✅');
+    if (currentUser) {
+      updateUserHeaderUI(currentUser);
+      await pullFromCloudAndMerge(currentUser);
+    }
+  } catch (err) {
+    setAuthMsg(err.message || 'Impossible de modifier le mot de passe.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('logoutBtn')?.addEventListener('click', async () => {
+  if (currentUser) {
+    await pushToCloud(true);
+  }
+  if (sb) {
+    await sb.auth.signOut().catch(() => {});
+  }
+  currentUser = null;
+  data = defaults();
+  resetTimer();
+  updateUserHeaderUI(null);
+  switchAuthTab('login');
+  toast('Déconnecté');
+});
+
+$('syncNowBtn')?.addEventListener('click', async () => {
+  if (!currentUser) {
+    toast('Connecte-toi pour synchroniser');
+    return;
+  }
+  await pushToCloud(true);
+  toast('Synchronisation terminée ☁️');
+});
+
+async function initAuth() {
+  if (!sb) {
+    updateUserHeaderUI(null);
+    return;
+  }
+
+  sb.auth.onAuthStateChange(async (event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      currentUser = session?.user || null;
+      $('authGate')?.classList.remove('hidden');
+      document.querySelectorAll('.auth-tab').forEach((b) => b.classList.remove('active'));
+      $('loginForm')?.classList.add('hidden');
+      $('signupForm')?.classList.add('hidden');
+      $('resetForm')?.classList.add('hidden');
+      $('updatePassForm')?.classList.remove('hidden');
+      setAuthMsg('Récupération de mot de passe activée.', false);
+      return;
+    }
+
+    const nextUser = session?.user || null;
+    const changed = (nextUser?.id || null) !== (currentUser?.id || null);
+    currentUser = nextUser;
+    updateUserHeaderUI(currentUser);
+    if (currentUser && changed) {
+      await pullFromCloudAndMerge(currentUser);
+    }
+  });
+
+  try {
+    const { data: sessData } = await sb.auth.getSession();
+    currentUser = sessData?.session?.user || null;
+    updateUserHeaderUI(currentUser);
+    if (currentUser) {
+      await pullFromCloudAndMerge(currentUser);
+    }
+  } catch (e) {
+    updateUserHeaderUI(null);
+  }
 }
 
 /* ---------- Chargement automatique de packs.js ---------- */
@@ -1075,7 +1406,7 @@ function renderStats() {
     addLi(hist, s.subject + ' · ' + fmtMin(s.minutes), when, true);
   });
   if (!data.sessions.length) addLi(hist, 'Rien pour le moment', '', true);
-if ($('view-stats').classList.contains('active')) drawAxisCurveFromDays($('statCurve'), 14);
+  if ($('view-stats').classList.contains('active')) drawAxisCurveFromDays($('statCurve'), 14);
 }
 
 /* ---------- Export / Import / Reset ---------- */
@@ -1190,10 +1521,12 @@ try {
   $('headerDate').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 } catch (e) {}
 renderAll();
+initAuth();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
 /* ---------- Courbe avec ordonnée / abscisse ---------- */
 function drawAxisCurveFromDays(container, days = 7) {
   if (!container) return;
@@ -1322,13 +1655,13 @@ function drawAxisCurveFromDays(container, days = 7) {
 
   document.getElementById('sendToQuizBtn')?.addEventListener('click', () => {
     if (!generatedExos.length) return alert('Génère d’abord des exercices avec le bouton vert.');
-    const subj = document.getElementById('sumSubject')?.value || (typeof data !== 'undefined' && data.subjects?.[0]?.name) || 'Général';
-    if (typeof data !== 'undefined') {
-      data.cards = data.cards || [];
-      generatedExos.forEach(ex => data.cards.push({ subject: subj, q: ex.q, a: ex.a }));
-      if (typeof saveData === 'function') saveData();
-      alert(`${generatedExos.length} exercice(s) envoyé(s) dans tes Flashcards / Quiz (${subj}) !`);
-    }
+    const subj = document.getElementById('sumSubject')?.value || data.lastSubject || data.subjects[0] || 'Général';
+    ensureSubject(subj);
+    generatedExos.forEach(ex => data.cards[subj].push({ q: ex.q, a: ex.a, ch: 'Atelier Devoirs' }));
+    save();
+    renderFlashcard();
+    renderHome();
+    toast(`${generatedExos.length} exercice(s) envoyé(s) dans tes Flashcards (${subj}) ✅`);
   });
 
   document.getElementById('corrBtn')?.addEventListener('click', () => {

@@ -12,6 +12,78 @@
 </head>
 <body>
 
+  <!-- ÉCRAN AUTHENTIFICATION (Connexion / Inscription / Mot de passe oublié) -->
+  <div id="authGate" class="auth-gate">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-logo">📚</span>
+        <div>
+          <strong>Révise Sans Stress</strong>
+          <small>Espace personnel par compte</small>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="login">Connexion</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup">Inscription</button>
+        <button type="button" class="auth-tab" data-auth-tab="reset">Mot de passe oublié</button>
+      </div>
+
+      <!-- Connexion -->
+      <form id="loginForm" class="auth-form">
+        <label class="field-label" for="loginEmail">Adresse e-mail</label>
+        <input type="email" id="loginEmail" placeholder="exemple@email.com" autocomplete="email" required>
+
+        <label class="field-label" for="loginPassword">Mot de passe</label>
+        <input type="password" id="loginPassword" placeholder="••••••••" autocomplete="current-password" required>
+
+        <button type="submit" id="loginSubmitBtn" class="btn-primary auth-submit">Se connecter</button>
+      </form>
+
+      <!-- Inscription -->
+      <form id="signupForm" class="auth-form hidden">
+        <div class="auth-row2">
+          <div>
+            <label class="field-label" for="signupLastName">Nom</label>
+            <input type="text" id="signupLastName" placeholder="Ex. Bede" autocomplete="family-name" required>
+          </div>
+          <div>
+            <label class="field-label" for="signupFirstName">Prénom</label>
+            <input type="text" id="signupFirstName" placeholder="Ex. David" autocomplete="given-name" required>
+          </div>
+        </div>
+
+        <label class="field-label" for="signupEmail">Adresse e-mail</label>
+        <input type="email" id="signupEmail" placeholder="exemple@email.com" autocomplete="email" required>
+
+        <label class="field-label" for="signupPassword">Mot de passe (min. 6 caractères)</label>
+        <input type="password" id="signupPassword" placeholder="Au moins 6 caractères" minlength="6" autocomplete="new-password" required>
+
+        <button type="submit" id="signupSubmitBtn" class="btn-primary auth-submit">Créer mon compte</button>
+      </form>
+
+      <!-- Mot de passe oublié -->
+      <form id="resetForm" class="auth-form hidden">
+        <p class="muted small-text">Saisis ton adresse e-mail pour recevoir un lien de réinitialisation de mot de passe.</p>
+        <label class="field-label" for="resetEmail">Adresse e-mail</label>
+        <input type="email" id="resetEmail" placeholder="exemple@email.com" autocomplete="email" required>
+
+        <button type="submit" id="resetSubmitBtn" class="btn-primary auth-submit">Envoyer le lien par e-mail</button>
+      </form>
+
+      <!-- Nouveau mot de passe après clic sur le lien e-mail -->
+      <form id="updatePassForm" class="auth-form hidden">
+        <p class="muted small-text">Choisis ton nouveau mot de passe.</p>
+        <label class="field-label" for="newPasswordInput">Nouveau mot de passe</label>
+        <input type="password" id="newPasswordInput" placeholder="Au moins 6 caractères" minlength="6" autocomplete="new-password" required>
+
+        <button type="submit" id="updatePassBtn" class="btn-primary auth-submit">Enregistrer le mot de passe</button>
+      </form>
+
+      <p id="authMessage" class="auth-msg" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <header class="app-header">
     <div class="header-top">
       <div class="brand">
@@ -21,7 +93,11 @@
           <small id="headerDate"></small>
         </div>
       </div>
-      <div class="header-streak" id="headerStreak">🔥 0 j</div>
+      <div class="header-right">
+        <span id="userBadge" class="user-badge" title="Compte connecté">Compte</span>
+        <div class="header-streak" id="headerStreak">🔥 0 j</div>
+        <button id="logoutBtn" class="logout-btn" type="button" title="Se déconnecter">Déconnexion</button>
+      </div>
     </div>
     <div class="pills">
       <button class="pill" data-action="start" type="button"><span class="pill-ico">▶</span>Lancer</button>
@@ -159,7 +235,6 @@
         <select id="sumSubject" aria-label="Matière associée" class="space-bottom"></select>
         <input type="text" id="sumTitle" class="space-bottom" placeholder="Titre de la leçon ou du devoir (facultatif)">
 
-        <!-- Onglet 1 & 2 : Texte de la leçon / sujet -->
         <div id="panel-lesson" class="atelier-panel">
           <textarea id="sumText" placeholder="Colle ici le texte de la leçon ou du sujet…"></textarea>
           <div class="sum-meta">
@@ -179,7 +254,6 @@
           </div>
         </div>
 
-        <!-- Onglet 3 : Correction de devoir -->
         <div id="panel-corriger" class="atelier-panel hidden">
           <label class="field-label" for="corrQuestion">Énoncé ou question du devoir</label>
           <textarea id="corrQuestion" class="compact-area" placeholder="Ex. Calculer la dérivée de f(x) = x² + 3x puis étudier son signe sur [0 ; +∞["></textarea>
@@ -194,7 +268,6 @@
         </div>
       </div>
 
-      <!-- Résultat Résumé -->
       <div id="sumResult" class="card hidden">
         <div class="card-title">Résumé</div>
         <div id="sumOut" class="summary-out"></div>
@@ -204,13 +277,11 @@
         </div>
       </div>
 
-      <!-- Résultat Exercices générés -->
       <div id="exoResult" class="card hidden">
         <div class="card-title">Devoirs &amp; Exercices générés <small id="exoCount"></small></div>
         <div id="exoOut" class="exo-list"></div>
       </div>
 
-      <!-- Résultat Correction -->
       <div id="corrResult" class="card hidden">
         <div class="card-title">Retour de correction</div>
         <div id="corrOut" class="corr-box"></div>
@@ -251,8 +322,10 @@
       <ul id="history" class="list"></ul>
 
       <details class="card disc">
-        <summary>💾 Sauvegarde</summary>
+        <summary>💾 Sauvegarde &amp; Compte</summary>
+        <p id="syncStatusText" class="muted small-text">Synchronisation cloud active</p>
         <div class="actions-row">
+          <button id="syncNowBtn" class="btn-soft" type="button">☁️ Synchroniser</button>
           <button id="exportBtn" class="btn-soft" type="button">Exporter JSON</button>
           <button id="importBtn" class="btn-soft" type="button">Importer JSON</button>
           <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -288,6 +361,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="packs.js"></script>
   <script src="app.js"></script>
 </body>

@@ -1,4 +1,4 @@
-const CACHE = 'revise-v3';
+const CACHE = 'revise-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'packs.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
